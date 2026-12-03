@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
+from typing import Literal
 
 from .content import Content
 from .content import SchemaBase
@@ -11,8 +12,6 @@ class Role(str, Enum):
     DEVELOPER = "developer"
     USER = "user"
     ASSISTANT = "assistant"
-    MODEL = "model"
-    TOOL = "tool"
 
 
 class Message(SchemaBase):
@@ -37,9 +36,9 @@ class Message(SchemaBase):
         )
     """
 
-    type: str = "message"
+    type: Literal["message"] = "message"
 
-    role: Role | str
+    role: Role
 
     content: str | list[Content]
 

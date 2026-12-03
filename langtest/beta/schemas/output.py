@@ -8,8 +8,6 @@ from pydantic import Field
 from .content import SchemaBase, TextContent
 from .message import Message
 from .tool import (
-    FunctionCall,
-    FunctionCallOutput,
     ToolCall,
     ToolResult,
 )
@@ -54,8 +52,6 @@ class UnknownOutputItem(SchemaBase):
 
 OutputItem = Union[
     Message,
-    FunctionCall,
-    FunctionCallOutput,
     ToolCall,
     ToolResult,
     ReasoningItem,

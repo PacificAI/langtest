@@ -1,6 +1,6 @@
 from __future__ import annotations
-from typing import Any, Literal, Union
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from typing import Literal, Union
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class SchemaBase(BaseModel):
@@ -19,17 +19,13 @@ class SchemaBase(BaseModel):
 
 
 class TextContent(SchemaBase):
-    type: Literal[
-        "text",
-        "input_text",
-        "output_text",
-    ] = "text"
+    type: Literal["text"] = "text"
 
     text: str
 
 
 class ImageContent(SchemaBase):
-    type: Literal["image", "image_url", "input_image"] = "image"
+    type: Literal["image"] = "image"
 
     image_url: str | dict | None = None
     data: str | None = None
@@ -48,11 +44,7 @@ class ImageContent(SchemaBase):
 
 
 class AudioContent(SchemaBase):
-    type: Literal[
-        "audio",
-        "input_audio",
-        "audio_url",
-    ] = "audio"
+    type: Literal["audio"] = "audio"
 
     data: str | None = None
     media_type: str | None = None
@@ -60,11 +52,7 @@ class AudioContent(SchemaBase):
 
 
 class FileContent(SchemaBase):
-    type: Literal[
-        "file",
-        "input_file",
-        "file_url",
-    ] = "file"
+    type: Literal["file"] = "file"
 
     file_id: str | None = None
     file_url: str | None = None
@@ -79,42 +67,10 @@ class RefusalContent(SchemaBase):
     refusal: str
 
 
-class ToolUseContent(SchemaBase):
-    """
-    Generic representation of a provider tool invocation.
-
-    Useful for Anthropic-style content blocks and other providers
-    that represent tool calls inside message content.
-    """
-
-    type: Literal["tool_use"] = "tool_use"
-
-    id: str
-    name: str
-
-    input: dict[str, Any] = Field(default_factory=dict)
-
-
-class ToolResultContent(SchemaBase):
-    """
-    Generic representation of a provider tool result.
-    """
-
-    type: Literal["tool_result"] = "tool_result"
-
-    tool_use_id: str
-
-    content: Any = None
-
-    is_error: bool = False
-
-
 Content = Union[
     TextContent,
     ImageContent,
     AudioContent,
     FileContent,
     RefusalContent,
-    ToolUseContent,
-    ToolResultContent,
 ]

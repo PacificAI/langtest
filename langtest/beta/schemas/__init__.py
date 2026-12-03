@@ -4,8 +4,6 @@ from .content import (
     ImageContent,
     RefusalContent,
     TextContent,
-    ToolResultContent,
-    ToolUseContent,
 )
 
 from .message import (
@@ -14,8 +12,6 @@ from .message import (
 )
 
 from .tool import (
-    FunctionCall,
-    FunctionCallOutput,
     ToolCall,
     ToolResult,
 )
@@ -33,6 +29,14 @@ from .output import (
     UnknownOutputItem,
 )
 
+from .request import (
+    Request,
+)
+
+from .response import (
+    Response,
+)
+
 __all__ = [
     "Input",
     "InputItem",
@@ -45,13 +49,11 @@ __all__ = [
     "AudioContent",
     "FileContent",
     "RefusalContent",
-    "ToolUseContent",
-    "ToolResultContent",
-    "FunctionCall",
-    "FunctionCallOutput",
     "ToolCall",
     "ToolResult",
     "ReasoningItem",
     "FinishReason",
     "UnknownOutputItem",
+    "Request",
+    "Response",
 ]

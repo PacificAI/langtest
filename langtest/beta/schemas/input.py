@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from .content import SchemaBase
 from .message import Message
 from .tool import (
-    FunctionCallOutput,
+    ToolCall,
     ToolResult,
 )
 
@@ -27,7 +27,7 @@ class UnknownInputItem(SchemaBase):
 
 InputItem = Union[
     Message,
-    FunctionCallOutput,
+    ToolCall,
     ToolResult,
     UnknownInputItem,
 ]
@@ -56,8 +56,8 @@ class Input(SchemaBase):
 
         Input(
             items=[
-                FunctionCallOutput(
-                    call_id="call_123",
+                ToolResult(
+                    tool_call_id="call_123",
                     output="72°F",
                 )
             ]
