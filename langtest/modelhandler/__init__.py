@@ -1,4 +1,4 @@
-import importlib
+from importlib import util, import_module
 from .modelhandler import ModelAPI
 import langtest.modelhandler.custom_modelhandler
 import langtest.modelhandler.lmstudio_modelhandler
@@ -24,8 +24,8 @@ libraries = [
 ]
 
 for library_name, import_statement in libraries:
-    if importlib.util.find_spec(library_name):
-        importlib.import_module(import_statement)
+    if util.find_spec(library_name):
+        import_module(import_statement)
         if library_name in RENAME_HUBS:
             INSTALLED_HUBS.append(RENAME_HUBS[library_name])
         else:
@@ -33,7 +33,7 @@ for library_name, import_statement in libraries:
 
 
 if "langchain" in INSTALLED_HUBS:
-    import langchain_classic
+    import langchain_classic.llms as llms
 
     LANGCHAIN_HUBS = {
         (
@@ -41,7 +41,7 @@ if "langchain" in INSTALLED_HUBS:
             if hub.lower() in RENAME_HUBS
             else hub.lower()
         ): hub
-        for hub in langchain_classic.llms.__all__
+        for hub in llms.__all__
     }
     LANGCHAIN_HUBS["openrouter"] = "openrouter"
 
