@@ -68,9 +68,6 @@ class Input(SchemaBase):
 
     items: list[InputItem] = Field(default_factory=list)
 
-    # Optional metadata for LangTest.
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
     @model_validator(mode="after")
     def validate_input(self) -> "Input":
 
