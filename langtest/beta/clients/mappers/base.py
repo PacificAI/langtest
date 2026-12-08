@@ -13,7 +13,9 @@ class Mapper(ABC, Generic[RequestType, PayloadType, ResponseType, OutputType]):
     @abstractmethod
     def build_request_kwargs(
         self, request: RequestType, model_parameters: dict[str, Any]
-    ) -> PayloadType: ...
+    ) -> PayloadType:
+        """Build provider request kwargs from a canonical request."""
 
     @abstractmethod
-    def to_output(self, response: ResponseType) -> OutputType: ...
+    def to_output(self, response: ResponseType) -> OutputType:
+        """Convert a provider response into the canonical output."""

@@ -3,9 +3,9 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Union
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from .content import SchemaBase, TextContent
+from .content import SchemaBase
 from .message import Message
 from .tool import (
     ToolCall,
@@ -73,51 +73,20 @@ class Output(SchemaBase):
 
     text: str | None = None
 
-    id: str | None = None
-
-    response_id: str | None = None
-
     model: str | None = None
 
-    provider: str | None = None
-
     finish_reason: FinishReason | str | None = None
-
-    usage: dict[str, Any] | None = None
-
-    metadata: dict[str, Any] = Field(default_factory=dict)
 
     # Original provider response.
     raw: Any = None
 
-    @property
-    def output_text(self) -> str:
-        """
-        Return the textual portion of the output.
+    @model_validator(mode="after")
+    def validate(self) -> "Output":
 
-        Tool calls and reasoning items are not converted to text.
-        """
+        if self.text is None and not self.items:
+            raise ValueError("Output requires either `text` or `items`.")
 
-        if self.text is not None:
-            return self.text
+        if self.text is not None and self.items:
+            raise ValueError("Output cannot contain both `text` and `items`.")
 
-        chunks: list[str] = []
-
-        for item in self.items:
-
-            if not isinstance(item, Message):
-                continue
-
-            if isinstance(item.content, str):
-                chunks.append(item.content)
-                continue
-
-            for content in item.content:
-
-                if isinstance(
-                    content,
-                    TextContent,
-                ):
-                    chunks.append(content.text)
-
-        return "".join(chunks)
+        return self

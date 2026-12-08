@@ -1,7 +1,7 @@
 from typing import Any
 
-from pydantic import BaseModel, Field
-from uuid import uuid4
+from pydantic import BaseModel
+from langtest.beta.schemas.output import Output
 
 
 class Response(BaseModel):
@@ -12,5 +12,5 @@ class Response(BaseModel):
         output: Decoded model output, keyed by field name.
     """
 
-    request_id: str = Field(default_factory=lambda: uuid4().urn)
-    output: dict[str, Any]
+    request_id: str
+    output: Output | dict[str, Any]

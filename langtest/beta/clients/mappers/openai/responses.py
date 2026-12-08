@@ -1,27 +1,42 @@
-"""Map canonical beta schemas to and from OpenAI Responses API payloads.
-
-The functions are pure: they take and return plain dicts, so they can be
-tested without the OpenAI SDK or network access.
-"""
-
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal, cast
+
+from openai.types.responses import (
+    EasyInputMessageParam,
+    Response,
+    ResponseFormatTextJSONSchemaConfigParam,
+    ResponseFunctionToolCall,
+    ResponseFunctionToolCallParam,
+    ResponseInputImageParam,
+    ResponseInputItemParam,
+    ResponseInputMessageContentListParam,
+    ResponseInputParam,
+    ResponseInputTextParam,
+    ResponseOutputItem,
+    ResponseOutputMessage,
+    ResponseOutputRefusal,
+    ResponseOutputText,
+    ResponseReasoningItem,
+    ResponseTextConfigParam,
+)
+from openai.types.responses.response_input_param import FunctionCallOutput
 
 from langtest.beta.clients.mappers.base import Mapper
 from langtest.beta.clients.mappers.common import (
     image_source,
     parse_arguments,
     stringify,
-    text_projection,
 )
 from langtest.beta.schemas import (
     FinishReason,
     ImageContent,
     Input,
+    InputItem,
     Message,
     Output,
+    OutputItem,
     ReasoningItem,
     RefusalContent,
     Request,
@@ -30,175 +45,13 @@ from langtest.beta.schemas import (
     ToolResult,
     UnknownOutputItem,
 )
+from langtest.beta.schemas.content import Content
 from langtest.beta.schemas.input import UnknownInputItem
 
 ResponsesRequestPayload = dict[str, Any]
-ResponsesReply = dict[str, Any]
+ResponsesReply = Response
 
-_KNOWN_OUTPUT_PARTS = ("output_text", "refusal")
-
-
-def _build_request_kwargs(
-    request: Request, model_parameters: dict[str, Any]
-) -> ResponsesRequestPayload:
-    """Build keyword arguments for `responses.create` from a `Request`.
-
-    Args:
-        request: The canonical request to convert.
-
-    Returns:
-        Keyword arguments ready to pass to the SDK call.
-    """
-    kwargs: dict[str, Any] = {
-        "model": request.model,
-        "input": _input_to_wire(request.prompt),
-        **model_parameters,
-    }
-
-    if request.output_schema is not None:
-        kwargs["text"] = {
-            "format": {
-                "type": "json_schema",
-                "name": request.output_schema.__name__,
-                "schema": request.output_schema.model_json_schema(),
-            }
-        }
-
-    return kwargs
-
-
-def _to_output(raw: ResponsesReply) -> Output:
-    """Convert a Responses API response dict into a canonical `Output`.
-
-    Args:
-        raw: The response serialised with `model_dump()`.
-
-    Returns:
-        The canonical output, with the original payload kept in `raw`.
-    """
-    items = [_output_item_from_wire(entry) for entry in raw.get("output", [])]
-
-    return Output(
-        items=items,
-        text=text_projection(items),
-        response_id=raw.get("id"),
-        model=raw.get("model"),
-        provider="openai",
-        finish_reason=_finish_reason(raw, items),
-        usage=raw.get("usage"),
-        raw=raw,
-    )
-
-
-def _input_to_wire(prompt: Input) -> str | list[dict[str, Any]]:
-    if prompt.text is not None:
-        return prompt.text
-
-    return [_input_item_to_wire(item) for item in prompt.items]
-
-
-def _input_item_to_wire(item: Any) -> dict[str, Any]:
-    if isinstance(item, Message):
-        return {
-            "role": item.role.value,
-            "content": _message_content_to_wire(item.content),
-        }
-
-    if isinstance(item, ToolCall):
-        return {
-            "type": "function_call",
-            "call_id": item.id,
-            "name": item.name,
-            "arguments": json.dumps(item.arguments),
-        }
-
-    if isinstance(item, ToolResult):
-        return {
-            "type": "function_call_output",
-            "call_id": item.tool_call_id,
-            "output": stringify(item.output),
-        }
-
-    if isinstance(item, UnknownInputItem):
-        return {"type": item.type, **item.raw}
-
-    raise TypeError(f"Unsupported input item: {type(item).__name__}")
-
-
-def _message_content_to_wire(content: Any) -> str | list[dict[str, Any]]:
-    if isinstance(content, str):
-        return content
-
-    return [_content_part_to_wire(part) for part in content]
-
-
-def _content_part_to_wire(part: Any) -> dict[str, Any]:
-    if isinstance(part, TextContent):
-        return {"type": "input_text", "text": part.text}
-
-    if isinstance(part, ImageContent):
-        return {
-            "type": "input_image",
-            "image_url": image_source(part),
-            "detail": part.detail or "auto",
-        }
-
-    raise NotImplementedError(
-        f"Content type {type(part).__name__} is not mapped for OpenAI yet."
-    )
-
-
-def _output_item_from_wire(entry: dict[str, Any]) -> Any:
-    kind = entry.get("type")
-
-    if kind == "message":
-        parts = [
-            _output_part_from_wire(part)
-            for part in entry.get("content", [])
-            if part.get("type") in _KNOWN_OUTPUT_PARTS
-        ]
-        return Message(role=entry["role"], content=parts, id=entry.get("id"))
-
-    if kind == "function_call":
-        arguments = parse_arguments(entry.get("arguments"))
-        if arguments is None:
-            return UnknownOutputItem(type=kind, raw=entry)
-
-        return ToolCall(id=entry["call_id"], name=entry["name"], arguments=arguments)
-
-    if kind == "reasoning":
-        return ReasoningItem(
-            id=entry.get("id"),
-            summary=[part.get("text", "") for part in entry.get("summary", [])],
-            encrypted_content=entry.get("encrypted_content"),
-        )
-
-    return UnknownOutputItem(type=kind or "unknown", raw=entry)
-
-
-def _output_part_from_wire(part: dict[str, Any]) -> TextContent | RefusalContent:
-    if part["type"] == "output_text":
-        return TextContent(text=part["text"])
-
-    return RefusalContent(refusal=part["refusal"])
-
-
-def _finish_reason(raw: dict[str, Any], items: list[Any]) -> FinishReason:
-    if any(isinstance(item, ToolCall) for item in items):
-        return FinishReason.TOOL_CALL
-
-    status = raw.get("status")
-
-    if status == "failed":
-        return FinishReason.ERROR
-
-    if status == "incomplete":
-        reason = (raw.get("incomplete_details") or {}).get("reason")
-        if reason == "max_output_tokens":
-            return FinishReason.LENGTH
-        return FinishReason.CONTENT_FILTER
-
-    return FinishReason.STOP
+_EasyRole = Literal["user", "assistant", "system", "developer"]
 
 
 class ResponsesMapper(Mapper[Request, ResponsesRequestPayload, ResponsesReply, Output]):
@@ -207,7 +60,138 @@ class ResponsesMapper(Mapper[Request, ResponsesRequestPayload, ResponsesReply, O
     def build_request_kwargs(
         self, request: Request, model_parameters: dict[str, Any]
     ) -> ResponsesRequestPayload:
-        return _build_request_kwargs(request, model_parameters)
+        kwargs: ResponsesRequestPayload = {
+            "model": request.model,
+            "input": self._input_to_wire(request.prompt),
+            **model_parameters,
+        }
+
+        if request.output_schema is not None:
+            text: ResponseTextConfigParam = {
+                "format": ResponseFormatTextJSONSchemaConfigParam(
+                    type="json_schema",
+                    name=request.output_schema.__name__,
+                    schema=request.output_schema.model_json_schema(),
+                )
+            }
+            kwargs["text"] = text
+
+        return kwargs
 
     def to_output(self, response: ResponsesReply) -> Output:
-        return _to_output(response)
+        items = [self._output_item(entry) for entry in response.output]
+
+        return Output(
+            items=items,
+            model=response.model,
+            finish_reason=self._finish_reason(response, items),
+            raw=response.model_dump(),
+        )
+
+    def _input_to_wire(self, prompt: Input) -> str | ResponseInputParam:
+        if prompt.text is not None:
+            return prompt.text
+
+        return [self._input_item_to_wire(item) for item in prompt.items]
+
+    def _input_item_to_wire(self, item: InputItem) -> ResponseInputItemParam:
+        if isinstance(item, Message):
+            return EasyInputMessageParam(
+                role=cast(_EasyRole, item.role.value),
+                content=self._message_content_to_wire(item.content),
+            )
+
+        if isinstance(item, ToolCall):
+            return ResponseFunctionToolCallParam(
+                type="function_call",
+                call_id=item.id,
+                name=item.name,
+                arguments=json.dumps(item.arguments),
+            )
+
+        if isinstance(item, ToolResult):
+            return FunctionCallOutput(
+                type="function_call_output",
+                call_id=item.tool_call_id,
+                output=stringify(item.output),
+            )
+
+        if isinstance(item, UnknownInputItem):
+            return cast(ResponseInputItemParam, {"type": item.type, **item.raw})
+
+        raise TypeError(f"Unsupported input item: {type(item).__name__}")
+
+    def _message_content_to_wire(
+        self, content: str | list[Content]
+    ) -> str | ResponseInputMessageContentListParam:
+        if isinstance(content, str):
+            return content
+
+        return [self._content_part_to_wire(part) for part in content]
+
+    def _content_part_to_wire(
+        self, part: Content
+    ) -> ResponseInputTextParam | ResponseInputImageParam:
+        if isinstance(part, TextContent):
+            return ResponseInputTextParam(type="input_text", text=part.text)
+
+        if isinstance(part, ImageContent):
+            return ResponseInputImageParam(
+                type="input_image",
+                image_url=image_source(part),
+                detail=part.detail or "auto",
+            )
+
+        raise NotImplementedError(
+            f"Content type {type(part).__name__} is not mapped for OpenAI yet."
+        )
+
+    def _output_item(self, entry: ResponseOutputItem) -> OutputItem:
+        if isinstance(entry, ResponseOutputMessage):
+            parts: list[TextContent | RefusalContent] = [
+                self._output_part(part)
+                for part in entry.content
+                if isinstance(part, (ResponseOutputText, ResponseOutputRefusal))
+            ]
+            return Message(role=entry.role, content=parts, id=entry.id)
+
+        if isinstance(entry, ResponseFunctionToolCall):
+            arguments = parse_arguments(entry.arguments)
+            if arguments is None:
+                return UnknownOutputItem(type=entry.type, raw=entry.model_dump())
+
+            return ToolCall(id=entry.call_id, name=entry.name, arguments=arguments)
+
+        if isinstance(entry, ResponseReasoningItem):
+            return ReasoningItem(
+                id=entry.id,
+                summary=[part.text for part in entry.summary],
+                encrypted_content=entry.encrypted_content,
+            )
+
+        return UnknownOutputItem(type=entry.type, raw=entry.model_dump())
+
+    def _output_part(
+        self, part: ResponseOutputText | ResponseOutputRefusal
+    ) -> TextContent | RefusalContent:
+        if isinstance(part, ResponseOutputText):
+            return TextContent(text=part.text)
+
+        return RefusalContent(refusal=part.refusal)
+
+    def _finish_reason(
+        self, response: ResponsesReply, items: list[OutputItem]
+    ) -> FinishReason:
+        if any(isinstance(item, ToolCall) for item in items):
+            return FinishReason.TOOL_CALL
+
+        if response.status == "failed":
+            return FinishReason.ERROR
+
+        if response.status == "incomplete":
+            reason = response.incomplete_details and response.incomplete_details.reason
+            if reason == "max_output_tokens":
+                return FinishReason.LENGTH
+            return FinishReason.CONTENT_FILTER
+
+        return FinishReason.STOP

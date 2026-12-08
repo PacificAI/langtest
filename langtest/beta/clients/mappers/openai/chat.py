@@ -1,20 +1,16 @@
-"""Map canonical beta schemas to and from OpenAI Chat Completions payloads.
-
-The functions are pure: they take and return plain dicts, so they can be
-tested without the OpenAI SDK or network access.
-"""
-
 from __future__ import annotations
 
 import json
 from typing import Any
+
+from openai.types.chat import ChatCompletion, ChatCompletionMessage
+from openai.types.chat import ChatCompletionMessageFunctionToolCall
 
 from langtest.beta.clients.mappers.base import Mapper
 from langtest.beta.clients.mappers.common import (
     image_source,
     parse_arguments,
     stringify,
-    text_projection,
 )
 from langtest.beta.schemas import (
     FinishReason,
@@ -22,6 +18,7 @@ from langtest.beta.schemas import (
     Input,
     Message,
     Output,
+    OutputItem,
     RefusalContent,
     Request,
     TextContent,
@@ -29,86 +26,75 @@ from langtest.beta.schemas import (
     ToolResult,
     UnknownOutputItem,
 )
-from langtest.beta.schemas.input import UnknownInputItem
+from langtest.beta.schemas.content import Content
+from langtest.beta.schemas.input import InputItem, UnknownInputItem
 
 ChatRequestPayload = dict[str, Any]
-ChatReply = dict[str, Any]
-
-_FINISH_REASONS = {
-    "stop": FinishReason.STOP,
-    "length": FinishReason.LENGTH,
-    "tool_calls": FinishReason.TOOL_CALL,
-    "function_call": FinishReason.TOOL_CALL,
-    "content_filter": FinishReason.CONTENT_FILTER,
-}
+ChatReply = ChatCompletion
 
 
-def _build_request_kwargs(
-    request: Request, model_parameters: dict[str, Any]
-) -> ChatRequestPayload:
-    """Build keyword arguments for `chat.completions.create` from a `Request`.
+class ChatMapper(Mapper[Request, ChatRequestPayload, ChatReply, Output]):
+    """Maps canonical requests to Chat Completions kwargs and replies to `Output`."""
 
-    Args:
-        request: The canonical request to convert.
-
-    Returns:
-        Keyword arguments ready to pass to the SDK call.
-    """
-    kwargs: dict[str, Any] = {
-        "model": request.model,
-        "messages": _input_to_messages(request.prompt),
-        **model_parameters,
+    _FINISH_REASONS = {
+        "stop": FinishReason.STOP,
+        "length": FinishReason.LENGTH,
+        "tool_calls": FinishReason.TOOL_CALL,
+        "function_call": FinishReason.TOOL_CALL,
+        "content_filter": FinishReason.CONTENT_FILTER,
     }
 
-    if request.output_schema is not None:
-        kwargs["response_format"] = {
-            "type": "json_schema",
-            "json_schema": {
-                "name": request.output_schema.__name__,
-                "schema": request.output_schema.model_json_schema(),
-            },
+    def build_request_kwargs(
+        self, request: Request, model_parameters: dict[str, Any]
+    ) -> ChatRequestPayload:
+        kwargs: ChatRequestPayload = {
+            "model": request.model,
+            "messages": self._input_to_messages(request.prompt),
+            **model_parameters,
         }
 
-    return kwargs
+        if request.output_schema is not None:
+            kwargs["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": request.output_schema.__name__,
+                    "schema": request.output_schema.model_json_schema(),
+                },
+            }
 
+        return kwargs
 
-def _to_output(raw: ChatReply) -> Output:
-    """Convert a Chat Completions response dict into a canonical `Output`.
+    def to_output(self, response: ChatReply) -> Output:
+        choice = response.choices[0]
+        items = self._message_to_items(choice.message)
 
-    Args:
-        raw: The completion serialised with `model_dump()`.
+        return Output(
+            items=items,
+            model=response.model,
+            finish_reason=self._finish_reason(choice.finish_reason, items),
+            raw=response.model_dump(),
+        )
 
-    Returns:
-        The canonical output, with the original payload kept in `raw`.
-    """
-    choices = raw.get("choices") or []
-    choice = choices[0] if choices else {}
-    items = _message_to_items(choice.get("message", {}))
+    def _input_to_messages(self, prompt: Input) -> list[dict[str, Any]]:
+        if prompt.text is not None:
+            return [{"role": "user", "content": prompt.text}]
 
-    return Output(
-        items=items,
-        text=text_projection(items),
-        response_id=raw.get("id"),
-        model=raw.get("model"),
-        provider="openai",
-        finish_reason=_finish_reason(choice.get("finish_reason"), items),
-        usage=raw.get("usage"),
-        raw=raw,
-    )
+        messages: list[dict[str, Any]] = []
+        for item in prompt.items:
+            self._append_input_item(messages, item)
 
+        return messages
 
-def _input_to_messages(prompt: Input) -> list[dict[str, Any]]:
-    if prompt.text is not None:
-        return [{"role": "user", "content": prompt.text}]
-
-    messages: list[dict[str, Any]] = []
-    for item in prompt.items:
+    def _append_input_item(self, messages: list[dict[str, Any]], item: InputItem) -> None:
         if isinstance(item, Message):
             messages.append(
-                {"role": item.role.value, "content": _content_to_wire(item.content)}
+                {
+                    "role": item.role.value,
+                    "content": self._content_to_wire(item.content),
+                }
             )
         elif isinstance(item, ToolCall):
-            _append_tool_call(messages, item)
+            self._append_tool_call(messages, item)
         elif isinstance(item, ToolResult):
             # Chat Completions has no error flag, so `is_error` is not sent.
             messages.append(
@@ -123,83 +109,74 @@ def _input_to_messages(prompt: Input) -> list[dict[str, Any]]:
         else:
             raise TypeError(f"Unsupported input item: {type(item).__name__}")
 
-    return messages
-
-
-def _append_tool_call(messages: list[dict[str, Any]], call: ToolCall) -> None:
-    # Chat Completions attaches tool calls to the assistant message that made them.
-    entry = {
-        "id": call.id,
-        "type": "function",
-        "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
-    }
-
-    if messages and messages[-1]["role"] == "assistant":
-        messages[-1].setdefault("tool_calls", []).append(entry)
-    else:
-        messages.append({"role": "assistant", "content": None, "tool_calls": [entry]})
-
-
-def _content_to_wire(content: Any) -> str | list[dict[str, Any]]:
-    if isinstance(content, str):
-        return content
-
-    return [_content_part_to_wire(part) for part in content]
-
-
-def _content_part_to_wire(part: Any) -> dict[str, Any]:
-    if isinstance(part, TextContent):
-        return {"type": "text", "text": part.text}
-
-    if isinstance(part, ImageContent):
-        return {
-            "type": "image_url",
-            "image_url": {"url": image_source(part), "detail": part.detail or "auto"},
+    def _append_tool_call(self, messages: list[dict[str, Any]], call: ToolCall) -> None:
+        # Chat Completions attaches tool calls to the assistant message that made them.
+        entry = {
+            "id": call.id,
+            "type": "function",
+            "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
         }
 
-    raise NotImplementedError(
-        f"Content type {type(part).__name__} is not mapped for OpenAI Chat yet."
-    )
-
-
-def _message_to_items(message: dict[str, Any]) -> list[Any]:
-    items: list[Any] = []
-
-    parts: list[TextContent | RefusalContent] = []
-    if message.get("content"):
-        parts.append(TextContent(text=message["content"]))
-    if message.get("refusal"):
-        parts.append(RefusalContent(refusal=message["refusal"]))
-    if parts:
-        items.append(Message(role=message.get("role", "assistant"), content=parts))
-
-    for entry in message.get("tool_calls") or []:
-        function = entry.get("function", {})
-        arguments = parse_arguments(function.get("arguments"))
-        if arguments is None:
-            items.append(UnknownOutputItem(type="function_call", raw=entry))
+        if messages and messages[-1]["role"] == "assistant":
+            messages[-1].setdefault("tool_calls", []).append(entry)
         else:
-            items.append(
-                ToolCall(id=entry["id"], name=function["name"], arguments=arguments)
-            )
+            messages.append({"role": "assistant", "content": None, "tool_calls": [entry]})
 
-    return items
+    def _content_to_wire(
+        self, content: str | list[Content]
+    ) -> str | list[dict[str, Any]]:
+        if isinstance(content, str):
+            return content
 
+        return [self._content_part_to_wire(part) for part in content]
 
-def _finish_reason(reason: str | None, items: list[Any]) -> FinishReason:
-    if any(isinstance(item, ToolCall) for item in items):
-        return FinishReason.TOOL_CALL
+    def _content_part_to_wire(self, part: Content) -> dict[str, Any]:
+        if isinstance(part, TextContent):
+            return {"type": "text", "text": part.text}
 
-    return _FINISH_REASONS.get(reason or "", FinishReason.ERROR)
+        if isinstance(part, ImageContent):
+            return {
+                "type": "image_url",
+                "image_url": {
+                    "url": image_source(part),
+                    "detail": part.detail or "auto",
+                },
+            }
 
+        raise NotImplementedError(
+            f"Content type {type(part).__name__} is not mapped for OpenAI Chat yet."
+        )
 
-class ChatMapper(Mapper[Request, ChatRequestPayload, ChatReply, Output]):
-    """Maps canonical requests to Chat Completions kwargs and replies to `Output`."""
+    def _message_to_items(self, message: ChatCompletionMessage) -> list[OutputItem]:
+        items: list[OutputItem] = []
 
-    def build_request_kwargs(
-        self, request: Request, model_parameters: dict[str, Any]
-    ) -> ChatRequestPayload:
-        return _build_request_kwargs(request, model_parameters)
+        parts: list[TextContent | RefusalContent] = []
+        if message.content:
+            parts.append(TextContent(text=message.content))
+        if message.refusal:
+            parts.append(RefusalContent(refusal=message.refusal))
+        if parts:
+            items.append(Message(role=message.role, content=parts))
 
-    def to_output(self, response: ChatReply) -> Output:
-        return _to_output(response)
+        for call in message.tool_calls or []:
+            if not isinstance(call, ChatCompletionMessageFunctionToolCall):
+                items.append(UnknownOutputItem(type=call.type, raw=call.model_dump()))
+                continue
+
+            arguments = parse_arguments(call.function.arguments)
+            if arguments is None:
+                items.append(
+                    UnknownOutputItem(type="function_call", raw=call.model_dump())
+                )
+            else:
+                items.append(
+                    ToolCall(id=call.id, name=call.function.name, arguments=arguments)
+                )
+
+        return items
+
+    def _finish_reason(self, reason: str | None, items: list[OutputItem]) -> FinishReason:
+        if any(isinstance(item, ToolCall) for item in items):
+            return FinishReason.TOOL_CALL
+
+        return self._FINISH_REASONS.get(reason or "", FinishReason.ERROR)
