@@ -1,3 +1,4 @@
+import ast
 from typing import Any, Callable, Union
 
 from langtest.prompts import PromptManager
@@ -294,7 +295,7 @@ class PretrainedModelForNER(PretrainedModel, ModelAPI):
 
         if isinstance(predictions, str):
             try:
-                predictions = eval(predictions)
+                predictions = ast.literal_eval(predictions)
                 if not isinstance(predictions, list):
                     predictions = []
             except SyntaxError:
