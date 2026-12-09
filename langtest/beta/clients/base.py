@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Generic
 
 from langtest.beta.clients.mappers.base import Mapper, PayloadType, ResponseType
-from langtest.beta.schemas import Output, Request, Response
+from langtest.beta.schemas import Input, Output, Request, Response
 
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 
@@ -15,9 +15,7 @@ class BaseClient(ABC, Generic[PayloadType, ResponseType]):
         ResponseType: Raw reply type returned by the provider SDK.
     """
 
-    def __init__(
-        self, mapper: Mapper[Request, PayloadType, ResponseType, Output]
-    ) -> None:
+    def __init__(self, mapper: Mapper[Input, PayloadType, ResponseType, Output]) -> None:
         self.mapper = mapper
 
     @abstractmethod
@@ -42,6 +40,8 @@ class BaseClient(ABC, Generic[PayloadType, ResponseType]):
         Returns:
             The canonical response, matched to `request` by `request_id`.
         """
-        payload = self.mapper.build_request_kwargs(request, model_parameters)
+        payload = self.mapper.build_request_kwargs(
+            request.prompt, request.model, request.output_schema, model_parameters
+        )
         output = self.mapper.to_output(self.send(payload))
         return Response(request_id=request.request_id, output=output)

@@ -1,20 +1,26 @@
 from abc import ABC, abstractmethod
 from typing import Any, Generic, TypeVar
 
-RequestType = TypeVar("RequestType")
+from pydantic import BaseModel
+
+InputType = TypeVar("InputType")
 PayloadType = TypeVar("PayloadType")
 ResponseType = TypeVar("ResponseType")
 OutputType = TypeVar("OutputType")
 
 
-class Mapper(ABC, Generic[RequestType, PayloadType, ResponseType, OutputType]):
+class Mapper(ABC, Generic[InputType, PayloadType, ResponseType, OutputType]):
     """Converts between canonical schemas and one provider wire format."""
 
     @abstractmethod
     def build_request_kwargs(
-        self, request: RequestType, model_parameters: dict[str, Any]
+        self,
+        prompt: InputType,
+        model: str,
+        output_schema: type[BaseModel] | None,
+        model_parameters: dict[str, Any],
     ) -> PayloadType:
-        """Build provider request kwargs from a canonical request."""
+        """Build provider request kwargs from a prompt and request settings."""
 
     @abstractmethod
     def to_output(self, response: ResponseType) -> OutputType:

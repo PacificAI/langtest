@@ -22,6 +22,7 @@ from openai.types.responses import (
     ResponseTextConfigParam,
 )
 from openai.types.responses.response_input_param import FunctionCallOutput
+from pydantic import BaseModel
 
 from langtest.beta.clients.mappers.base import Mapper
 from langtest.beta.clients.mappers.common import (
@@ -40,7 +41,6 @@ from langtest.beta.schemas import (
     OutputItem,
     ReasoningItem,
     RefusalContent,
-    Request,
     TextContent,
     ToolCall,
     ToolResult,
@@ -55,23 +55,27 @@ ResponsesReply = Response
 _EasyRole = Literal["user", "assistant", "system", "developer"]
 
 
-class ResponsesMapper(Mapper[Request, ResponsesRequestPayload, ResponsesReply, Output]):
+class ResponsesMapper(Mapper[Input, ResponsesRequestPayload, ResponsesReply, Output]):
     """Maps canonical requests to Responses API kwargs and replies to `Output`."""
 
     def build_request_kwargs(
-        self, request: Request, model_parameters: dict[str, Any]
+        self,
+        prompt: Input,
+        model: str,
+        output_schema: type[BaseModel] | None,
+        model_parameters: dict[str, Any],
     ) -> ResponsesRequestPayload:
         kwargs: ResponsesRequestPayload = {
-            "model": request.model,
-            "input": self._input_to_wire(request.prompt),
+            "model": model,
+            "input": self._input_to_wire(prompt),
         }
 
-        if request.output_schema is not None:
+        if output_schema is not None:
             text: ResponseTextConfigParam = {
                 "format": ResponseFormatTextJSONSchemaConfigParam(
                     type="json_schema",
-                    name=request.output_schema.__name__,
-                    schema=request.output_schema.model_json_schema(),
+                    name=output_schema.__name__,
+                    schema=output_schema.model_json_schema(),
                 )
             }
             kwargs["text"] = text

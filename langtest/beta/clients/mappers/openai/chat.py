@@ -5,6 +5,7 @@ from typing import Any
 
 from openai.types.chat import ChatCompletion, ChatCompletionMessage
 from openai.types.chat import ChatCompletionMessageFunctionToolCall
+from pydantic import BaseModel
 
 from langtest.beta.clients.mappers.base import Mapper
 from langtest.beta.clients.mappers.common import (
@@ -21,7 +22,6 @@ from langtest.beta.schemas import (
     Output,
     OutputItem,
     RefusalContent,
-    Request,
     TextContent,
     ToolCall,
     ToolResult,
@@ -34,7 +34,7 @@ ChatRequestPayload = dict[str, Any]
 ChatReply = ChatCompletion
 
 
-class ChatMapper(Mapper[Request, ChatRequestPayload, ChatReply, Output]):
+class ChatMapper(Mapper[Input, ChatRequestPayload, ChatReply, Output]):
     """Maps canonical requests to Chat Completions kwargs and replies to `Output`."""
 
     _FINISH_REASONS = {
@@ -46,19 +46,23 @@ class ChatMapper(Mapper[Request, ChatRequestPayload, ChatReply, Output]):
     }
 
     def build_request_kwargs(
-        self, request: Request, model_parameters: dict[str, Any]
+        self,
+        prompt: Input,
+        model: str,
+        output_schema: type[BaseModel] | None,
+        model_parameters: dict[str, Any],
     ) -> ChatRequestPayload:
         kwargs: ChatRequestPayload = {
-            "model": request.model,
-            "messages": self._input_to_messages(request.prompt),
+            "model": model,
+            "messages": self._input_to_messages(prompt),
         }
 
-        if request.output_schema is not None:
+        if output_schema is not None:
             kwargs["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": request.output_schema.__name__,
-                    "schema": request.output_schema.model_json_schema(),
+                    "name": output_schema.__name__,
+                    "schema": output_schema.model_json_schema(),
                 },
             }
 
