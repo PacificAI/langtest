@@ -35,7 +35,7 @@ class ImageContent(SchemaBase):
     @model_validator(mode="after")
     def validate_source(self):
         if self.image_url is None and self.data is None:
-            raise ValueError("ImageContent requires either " "'url' or 'data'.")
+            raise ValueError("ImageContent requires either 'image_url' or 'data'.")
 
         if self.data is not None and self.media_type is None:
             raise ValueError("'media_type' is required when " "'data' is provided.")

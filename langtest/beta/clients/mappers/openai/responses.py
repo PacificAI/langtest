@@ -26,6 +26,7 @@ from openai.types.responses.response_input_param import FunctionCallOutput
 from langtest.beta.clients.mappers.base import Mapper
 from langtest.beta.clients.mappers.common import (
     image_source,
+    merge_parameters,
     parse_arguments,
     stringify,
 )
@@ -63,7 +64,6 @@ class ResponsesMapper(Mapper[Request, ResponsesRequestPayload, ResponsesReply, O
         kwargs: ResponsesRequestPayload = {
             "model": request.model,
             "input": self._input_to_wire(request.prompt),
-            **model_parameters,
         }
 
         if request.output_schema is not None:
@@ -76,7 +76,7 @@ class ResponsesMapper(Mapper[Request, ResponsesRequestPayload, ResponsesReply, O
             }
             kwargs["text"] = text
 
-        return kwargs
+        return merge_parameters(kwargs, model_parameters)
 
     def to_output(self, response: ResponsesReply) -> Output:
         items = [self._output_item(entry) for entry in response.output]
@@ -192,6 +192,11 @@ class ResponsesMapper(Mapper[Request, ResponsesRequestPayload, ResponsesReply, O
             reason = response.incomplete_details and response.incomplete_details.reason
             if reason == "max_output_tokens":
                 return FinishReason.LENGTH
-            return FinishReason.CONTENT_FILTER
+            if reason == "content_filter":
+                return FinishReason.CONTENT_FILTER
+            return FinishReason.OTHER
 
-        return FinishReason.STOP
+        if response.status == "completed":
+            return FinishReason.STOP
+
+        return FinishReason.OTHER

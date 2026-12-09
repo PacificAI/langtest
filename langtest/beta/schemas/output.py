@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Union
+from typing import Annotated, Any, Literal, Union
 
-from pydantic import Field, model_validator
+from pydantic import Discriminator, Field, Tag
 
 from .content import SchemaBase
+from .discriminator import item_tag
 from .message import Message
 from .tool import (
     ToolCall,
@@ -31,7 +32,7 @@ class ReasoningItem(SchemaBase):
     explicitly exposes it.
     """
 
-    type: str = "reasoning"
+    type: Literal["reasoning"] = "reasoning"
 
     id: str | None = None
 
@@ -50,12 +51,17 @@ class UnknownOutputItem(SchemaBase):
     raw: dict[str, Any] = Field(default_factory=dict)
 
 
-OutputItem = Union[
-    Message,
-    ToolCall,
-    ToolResult,
-    ReasoningItem,
-    UnknownOutputItem,
+_OUTPUT_KINDS = frozenset({"message", "tool_call", "tool_result", "reasoning"})
+
+OutputItem = Annotated[
+    Union[
+        Annotated[Message, Tag("message")],
+        Annotated[ToolCall, Tag("tool_call")],
+        Annotated[ToolResult, Tag("tool_result")],
+        Annotated[ReasoningItem, Tag("reasoning")],
+        Annotated[UnknownOutputItem, Tag("unknown")],
+    ],
+    Discriminator(item_tag(_OUTPUT_KINDS)),
 ]
 
 
@@ -64,14 +70,9 @@ class Output(SchemaBase):
     Canonical model output.
 
     `items` is the authoritative representation.
-
-    `text` is a convenience projection and should not be treated
-    as the complete response.
     """
 
     items: list[OutputItem] = Field(default_factory=list)
-
-    text: str | None = None
 
     model: str | None = None
 
@@ -79,14 +80,3 @@ class Output(SchemaBase):
 
     # Original provider response.
     raw: Any = None
-
-    @model_validator(mode="after")
-    def validate(self) -> "Output":
-
-        if self.text is None and not self.items:
-            raise ValueError("Output requires either `text` or `items`.")
-
-        if self.text is not None and self.items:
-            raise ValueError("Output cannot contain both `text` and `items`.")
-
-        return self

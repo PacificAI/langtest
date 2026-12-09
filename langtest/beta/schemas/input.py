@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from typing import Any, Union
+from typing import Annotated, Any, Union
 
-from pydantic import Field, model_validator
+from pydantic import Discriminator, Field, Tag, model_validator
 
 from .content import SchemaBase
+from .discriminator import item_tag
 from .message import Message
 from .tool import (
     ToolCall,
@@ -25,11 +26,16 @@ class UnknownInputItem(SchemaBase):
     raw: dict[str, Any] = Field(default_factory=dict)
 
 
-InputItem = Union[
-    Message,
-    ToolCall,
-    ToolResult,
-    UnknownInputItem,
+_INPUT_KINDS = frozenset({"message", "tool_call", "tool_result"})
+
+InputItem = Annotated[
+    Union[
+        Annotated[Message, Tag("message")],
+        Annotated[ToolCall, Tag("tool_call")],
+        Annotated[ToolResult, Tag("tool_result")],
+        Annotated[UnknownInputItem, Tag("unknown")],
+    ],
+    Discriminator(item_tag(_INPUT_KINDS)),
 ]
 
 

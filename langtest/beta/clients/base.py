@@ -4,6 +4,8 @@ from typing import Any, Generic
 from langtest.beta.clients.mappers.base import Mapper, PayloadType, ResponseType
 from langtest.beta.schemas import Output, Request, Response
 
+DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+
 
 class BaseClient(ABC, Generic[PayloadType, ResponseType]):
     """Base class for model provider clients.

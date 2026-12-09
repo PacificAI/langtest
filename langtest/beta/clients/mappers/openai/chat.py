@@ -9,6 +9,7 @@ from openai.types.chat import ChatCompletionMessageFunctionToolCall
 from langtest.beta.clients.mappers.base import Mapper
 from langtest.beta.clients.mappers.common import (
     image_source,
+    merge_parameters,
     parse_arguments,
     stringify,
 )
@@ -50,7 +51,6 @@ class ChatMapper(Mapper[Request, ChatRequestPayload, ChatReply, Output]):
         kwargs: ChatRequestPayload = {
             "model": request.model,
             "messages": self._input_to_messages(request.prompt),
-            **model_parameters,
         }
 
         if request.output_schema is not None:
@@ -62,9 +62,12 @@ class ChatMapper(Mapper[Request, ChatRequestPayload, ChatReply, Output]):
                 },
             }
 
-        return kwargs
+        return merge_parameters(kwargs, model_parameters)
 
     def to_output(self, response: ChatReply) -> Output:
+        if not response.choices:
+            raise ValueError("Chat completion returned no choices.")
+
         choice = response.choices[0]
         items = self._message_to_items(choice.message)
 
@@ -117,7 +120,7 @@ class ChatMapper(Mapper[Request, ChatRequestPayload, ChatReply, Output]):
             "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
         }
 
-        if messages and messages[-1]["role"] == "assistant":
+        if messages and messages[-1].get("role") == "assistant":
             messages[-1].setdefault("tool_calls", []).append(entry)
         else:
             messages.append({"role": "assistant", "content": None, "tool_calls": [entry]})
@@ -179,4 +182,4 @@ class ChatMapper(Mapper[Request, ChatRequestPayload, ChatReply, Output]):
         if any(isinstance(item, ToolCall) for item in items):
             return FinishReason.TOOL_CALL
 
-        return self._FINISH_REASONS.get(reason or "", FinishReason.ERROR)
+        return self._FINISH_REASONS.get(reason or "", FinishReason.OTHER)

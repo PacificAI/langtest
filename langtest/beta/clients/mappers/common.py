@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from langtest.beta.schemas import ImageContent, Message, TextContent
+from langtest.beta.schemas import ImageContent
 
 
 def stringify(value: Any) -> str:
@@ -26,21 +26,22 @@ def parse_arguments(raw: str | None) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+def merge_parameters(
+    base: dict[str, Any], model_parameters: dict[str, Any]
+) -> dict[str, Any]:
+    """Merge caller settings into `base`, refusing keys that `base` already sets."""
+    clashes = sorted(base.keys() & model_parameters.keys())
+    if clashes:
+        raise ValueError(
+            f"model_parameters cannot override {clashes}; set them on Request instead."
+        )
+
+    return {**base, **model_parameters}
+
+
 def image_source(part: ImageContent) -> Any:
     """Return the image URL, or a base64 data URL for inline image data."""
     if part.data is None:
         return part.image_url
 
     return f"data:{part.media_type};base64,{part.data}"
-
-
-def text_projection(items: list[Any]) -> str | None:
-    """Join the text parts of all assistant messages, or None if there are none."""
-    chunks = [
-        content.text
-        for item in items
-        if isinstance(item, Message) and isinstance(item.content, list)
-        for content in item.content
-        if isinstance(content, TextContent)
-    ]
-    return "".join(chunks) if chunks else None
