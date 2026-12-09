@@ -345,8 +345,6 @@ class SummaryEval:
                 dict_str = content.strip()
 
             result_dict = ast.literal_eval(dict_str)
-            # loaded_eval
-            # result_dict = eval(evaluation.choices[0].message.content)
             return result_dict
         except Exception as e:
             return {

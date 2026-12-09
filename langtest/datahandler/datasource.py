@@ -1,3 +1,4 @@
+import ast
 import csv
 import importlib
 import os
@@ -860,7 +861,7 @@ class CSVDataset(BaseDataset):
                 for row in data:
                     raw_data.append(
                         {
-                            key: (val if isinstance(val, list) else eval(val))
+                            key: (val if isinstance(val, list) else ast.literal_eval(val))
                             for key, val in row.items()
                         }
                     )
@@ -883,12 +884,12 @@ class CSVDataset(BaseDataset):
                     "text": (
                         text
                         if (isinstance(text, list) or self.task != "ner")
-                        else eval(text)
+                        else ast.literal_eval(text)
                     ),
                     "labels": (
                         labels
                         if (isinstance(labels, list) or self.task != "ner")
-                        else eval(labels)
+                        else ast.literal_eval(labels)
                     ),
                 }
             )
