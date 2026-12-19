@@ -3250,7 +3250,7 @@ class DialogueToSummarySample(BaseModel):
     config: Union[str, dict] = None
     distance_result: float = None
     feedback: str = None
-    threshold: int = 0.5
+    threshold: int = 5
     __eval_model: str = PrivateAttr(default=None)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -3329,13 +3329,12 @@ class DialogueToSummarySample(BaseModel):
         evaluation_hub = self.config.get("evaluation", {}).get("hub", "openai")
         evalution_metric = self.config.get("evaluation", {}).get("metric", "llm_eval")
 
-        # threshold
-        self.threshold = self.config.get("evaluation", {}).get("threshold", 0.5)
-        if self.threshold is None and evalution_metric == "llm_eval":
-            self.threshold = 5
-        elif self.threshold is None and evalution_metric == "rouge":
+        # Keep the per-test judge threshold on the 1-10 scale unless overridden.
+        threshold = self.config.get("evaluation", {}).get("threshold")
+        if threshold is not None:
+            self.threshold = threshold
+        elif evalution_metric == "rouge":
             self.threshold = 0.5
-        # llm evaluation
 
         if evalution_metric == "llm_eval":
             from langtest.metrics.llm_eval import SummaryEval
@@ -3573,7 +3572,7 @@ class SimplePrompt(BaseModel):
     metric_name: Optional[str] = "llm_eval"
     config: Optional[Union[str, dict]] = None
     feedback: Optional[str] = None
-    threshold: Optional[int] = 0.5
+    threshold: Optional[int] = 5
     __eval_model: Optional[str] = PrivateAttr(default=None)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -3646,8 +3645,10 @@ class SimplePrompt(BaseModel):
         evaluation_hub = self.config.get("evaluation", {}).get("hub", None)
         evalution_metric = self.config.get("evaluation", {}).get("metric", "llm_eval")
 
-        self.threshold = self.config.get("evaluation", {}).get("threshold", 0.5)
-        if self.threshold is None and evalution_metric == "llm_eval":
+        threshold = self.config.get("evaluation", {}).get("threshold")
+        if threshold is not None:
+            self.threshold = threshold
+        elif self.threshold is None and evalution_metric == "llm_eval":
             self.threshold = 5
 
         if evalution_metric == "llm_eval":
