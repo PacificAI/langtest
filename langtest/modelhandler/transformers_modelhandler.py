@@ -1,3 +1,4 @@
+import ast
 from typing import Any, Dict, List, Optional, Tuple, Union
 import logging
 import numpy as np
@@ -305,7 +306,7 @@ class PretrainedModelForNER(ModelAPI):
         predictions = []
         if isinstance(outputs[0]["generated_text"], str):
             try:
-                predictions = eval(outputs[0]["generated_text"])
+                predictions = ast.literal_eval(outputs[0]["generated_text"])
                 if not isinstance(predictions, list):
                     predictions = []
             except SyntaxError:

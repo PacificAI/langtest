@@ -234,7 +234,7 @@ class NER(BaseTask):
 
         for key, value in row_data.items():
             if isinstance(value, str):
-                row_data[key] = eval(value)
+                row_data[key] = ast.literal_eval(value)
             else:
                 row_data[key] = value
 
